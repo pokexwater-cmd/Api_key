@@ -25,21 +25,29 @@ for (let i = 1; env["EXTRA_" + i]; i++) {
 }
 
 const active = slots.filter(s => s[1] && s[3]).map(([name, url, model, key]) => ({ name, url, model, key, restUntil: 0 }));
-let next = 0, used = 0, day = "";
+let next = 0, fastNext = 0, used = 0, day = "";
 
-async function ask(messages) {
-  const failed = [];
-  const start = next;
-  for (let i = 0; i < active.length; i++) {
-    const index = (start + i) % active.length;
-    const s = active[index];
+// Fast mode (games): Groq GPT first with light thinking, the others only as backup.
+const quick = s => s.url.includes("api.groq.com") && s.model.includes("gpt-oss");
+
+async function ask(messages, fast) {
+  const failed = [], began = Date.now();
+  let order = active.map((_, i) => active[(next + i) % active.length]);
+  if (fast) {
+    const first = active.filter(quick);
+    if (first.length) {
+      const k = fastNext++ % first.length;
+      order = [...first.slice(k), ...first.slice(0, k), ...order.filter(s => !quick(s))];
+    }
+  }
+  for (const s of order) {
     if (Date.now() < s.restUntil) { failed.push(s.name + ": resting"); continue; }
     try {
       const res = await fetch(s.url, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + s.key },
-        body: JSON.stringify({ model: s.model, messages }),
-        signal: AbortSignal.timeout(30000),
+        body: JSON.stringify({ model: s.model, messages, ...(fast && quick(s) && { reasoning_effort: "low" }) }),
+        signal: AbortSignal.timeout(fast ? 4000 : 30000),
       });
       if (!res.ok) {
         if (res.status === 429) s.restUntil = Date.now() + 60000;
@@ -49,8 +57,8 @@ async function ask(messages) {
       const data = await res.json();
       const reply = data.choices?.[0]?.message?.content;
       if (!reply) { failed.push(s.name + ": empty reply"); continue; }
-      next = (index + 1) % active.length;
-      return { reply, provider: s.name, failed };
+      if (!fast) next = (active.indexOf(s) + 1) % active.length;
+      return { reply, provider: s.name, ms: Date.now() - began, failed };
     } catch (e) {
       failed.push(s.name + ": " + e.name);
     }
@@ -136,7 +144,7 @@ http.createServer((req, res) => {
     if (today !== day) { day = today; used = 0; }
     if (used >= DAILY_LIMIT) return send(res, 429, { error: "Daily limit reached" });
     used++;
-    const result = await ask(messages);
+    const result = await ask(messages, data.fast === true);
     send(res, result.error ? 503 : 200, result);
   });
 }).listen(env.PORT || 3000, () => console.log("Running with: " + active.map(s => s.name).join(", ")));
