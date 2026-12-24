@@ -2,7 +2,6 @@ const http = require("http");
 const env = process.env;
 
 const PASSWORD = env.SERVER_PASSWORD;
-const DAILY_LIMIT = Number(env.DAILY_LIMIT || 500);
 if (!PASSWORD) throw new Error("Add SERVER_PASSWORD in Render");
 
 // name, web address, model, key. Slots without a key are skipped.
@@ -25,7 +24,7 @@ for (let i = 1; env["EXTRA_" + i]; i++) {
 }
 
 const active = slots.filter(s => s[1] && s[3]).map(([name, url, model, key]) => ({ name, url, model, key, restUntil: 0 }));
-let next = 0, fastNext = 0, used = 0, day = "";
+let next = 0, fastNext = 0;
 
 // Fast mode (games): Groq GPT first with light thinking, the others only as backup.
 const quick = s => s.url.includes("api.groq.com") && s.model.includes("gpt-oss");
@@ -41,16 +40,18 @@ async function ask(messages, fast) {
     }
   }
   for (const s of order) {
+    if (fast && Date.now() - began > 18000) break; // answer before the game gives up
     if (Date.now() < s.restUntil) { failed.push(s.name + ": resting"); continue; }
     try {
       const res = await fetch(s.url, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + s.key },
         body: JSON.stringify({ model: s.model, messages, ...(fast && quick(s) && { reasoning_effort: "low" }) }),
-        signal: AbortSignal.timeout(fast ? 4000 : 30000),
+        signal: AbortSignal.timeout(!fast ? 30000 : quick(s) ? 5000 : 10000),
       });
       if (!res.ok) {
         if (res.status === 429) s.restUntil = Date.now() + 60000;
+        if ([401, 403, 404].includes(res.status)) s.restUntil = Date.now() + 600000;
         failed.push(`${s.name} (${s.model}): error ${res.status}`);
         continue;
       }
@@ -60,6 +61,7 @@ async function ask(messages, fast) {
       if (!fast) next = (active.indexOf(s) + 1) % active.length;
       return { reply, provider: s.name, ms: Date.now() - began, failed };
     } catch (e) {
+      if (e.name === "TimeoutError") s.restUntil = Date.now() + 30000;
       failed.push(s.name + ": " + e.name);
     }
   }
@@ -140,10 +142,6 @@ http.createServer((req, res) => {
     try { data = JSON.parse(body); } catch { return send(res, 400, { error: "Bad request" }); }
     const messages = data?.messages || (data?.message && [{ role: "user", content: data.message }]);
     if (!messages) return send(res, 400, { error: "No message" });
-    const today = new Date().toDateString();
-    if (today !== day) { day = today; used = 0; }
-    if (used >= DAILY_LIMIT) return send(res, 429, { error: "Daily limit reached" });
-    used++;
     const result = await ask(messages, data.fast === true);
     send(res, result.error ? 503 : 200, result);
   });
