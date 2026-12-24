@@ -17,6 +17,12 @@ const slots = [
   ["Cloudflare", env.CF_ACCOUNT_ID && `https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/ai/v1/chat/completions`, "@cf/openai/gpt-oss-120b", env.CF_API_TOKEN],
 ];
 
+// More Groq keys: GROQ_KEY_3 to GROQ_KEY_10
+for (let i = 3; i <= 10; i++) {
+  const url = "https://api.groq.com/openai/v1/chat/completions", key = env["GROQ_KEY_" + i];
+  slots.push(["Groq " + i + " GPT", url, "openai/gpt-oss-120b", key], ["Groq " + i + " Qwen", url, "qwen/qwen3.8-27b", key]);
+}
+
 // New providers: EXTRA_1 = web address|model|key  (then EXTRA_2, ...)
 for (let i = 1; env["EXTRA_" + i]; i++) {
   const [url, model, key] = env["EXTRA_" + i].split("|").map(s => s.trim());
