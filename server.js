@@ -7,7 +7,7 @@ if (!PASSWORD) throw new Error("Add SERVER_PASSWORD in Render");
 // name, web address, model, key. Slots without a key are skipped.
 const slots = [
   ["Mistral", "https://api.mistral.ai/v1/chat/completions", "mistral-large-latest", env.MISTRAL_KEY],
-  ["Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-flash-latest", env.GEMINI_KEY],
+  ["Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-3.5-flash-lite", env.GEMINI_KEY],
   ["Groq GPT", "https://api.groq.com/openai/v1/chat/completions", "openai/gpt-oss-120b", env.GROQ_KEY],
   ["Groq Qwen", "https://api.groq.com/openai/v1/chat/completions", "qwen/qwen3.8-27b", env.GROQ_KEY],
   ["Groq 2 GPT", "https://api.groq.com/openai/v1/chat/completions", "openai/gpt-oss-120b", env.GROQ_KEY_2],
