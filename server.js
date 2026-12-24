@@ -36,7 +36,7 @@ let next = 0, fastNext = 0;
 const quick = s => s.url.includes("api.groq.com") && s.model.includes("gpt-oss");
 
 async function ask(messages, fast) {
-  const failed = [], began = Date.now();
+  const failed = [], tries = [], began = Date.now();
   let order = active.map((_, i) => active[(next + i) % active.length]);
   if (fast) {
     const first = active.filter(quick);
@@ -47,7 +47,8 @@ async function ask(messages, fast) {
   }
   for (const s of order) {
     if (fast && Date.now() - began > 18000) break; // answer before the game gives up
-    if (Date.now() < s.restUntil) { failed.push(s.name + ": resting"); continue; }
+    if (Date.now() < s.restUntil) { failed.push(s.name + ": resting"); tries.push({ name: s.name, ms: 0, result: "resting" }); continue; }
+    const t = Date.now(), note = result => tries.push({ name: s.name, ms: Date.now() - t, result });
     try {
       const res = await fetch(s.url, {
         method: "POST",
@@ -58,20 +59,21 @@ async function ask(messages, fast) {
       if (!res.ok) {
         if (res.status === 429) s.restUntil = Date.now() + 60000;
         if ([401, 403, 404].includes(res.status)) s.restUntil = Date.now() + 600000;
-        failed.push(`${s.name} (${s.model}): error ${res.status}`);
+        failed.push(`${s.name} (${s.model}): error ${res.status}`); note("error " + res.status);
         continue;
       }
       const data = await res.json();
       const reply = data.choices?.[0]?.message?.content;
-      if (!reply) { failed.push(s.name + ": empty reply"); continue; }
+      if (!reply) { failed.push(s.name + ": empty reply"); note("empty reply"); continue; }
       if (!fast) next = (active.indexOf(s) + 1) % active.length;
-      return { reply, provider: s.name, ms: Date.now() - began, failed };
+      note("ok");
+      return { reply, provider: s.name, ms: Date.now() - began, failed, tries };
     } catch (e) {
       if (e.name === "TimeoutError") s.restUntil = Date.now() + 30000;
-      failed.push(s.name + ": " + e.name);
+      failed.push(s.name + ": " + e.name); note(e.name);
     }
   }
-  return { error: "All are busy or failing. Wait a moment.", failed };
+  return { error: "All are busy or failing. Wait a moment.", failed, tries, ms: Date.now() - began };
 }
 
 async function check(s) {
